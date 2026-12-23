@@ -54,7 +54,10 @@ export function extractHeadings(doc: TiptapNode | null | undefined): HeadingItem
         node.type !== "table" &&
         node.type !== "details" &&
         node.type !== "codeBlock" &&
-        node.type !== "codeOutput"
+        node.type !== "codeGroup" &&
+        node.type !== "codeOutput" &&
+        node.type !== "mermaidBlock" &&
+        node.type !== "blockMath"
       ) {
         walk(node.content);
       }

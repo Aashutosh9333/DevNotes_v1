@@ -37,22 +37,26 @@ import {
   CircleCheck,
   Code2,
   Copy,
+  Files,
   Hash,
   Info,
   Lightbulb,
   Network,
   OctagonAlert,
+  Plus,
   Terminal,
+  Trash2,
   TriangleAlert,
   WrapText,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
-import { CODE_LANGUAGES, lowlight } from "@/lib/highlight";
+import { CODE_LANGUAGES, HIGHLIGHT_LINES_RE, lowlight } from "@/lib/highlight";
 
 export type CalloutVariant =
   | "info"
+  | "note"
   | "tip"
   | "success"
   | "warning"
@@ -61,6 +65,7 @@ export type CalloutVariant =
 
 export const CALLOUT_VARIANTS: { value: CalloutVariant; label: string; icon: LucideIcon }[] = [
   { value: "info", label: "Info", icon: Info },
+  { value: "note", label: "Note", icon: Info },
   { value: "tip", label: "Tip", icon: Lightbulb },
   { value: "success", label: "Success", icon: CircleCheck },
   { value: "warning", label: "Warning", icon: TriangleAlert },
@@ -159,10 +164,15 @@ const headerBtn =
 /* Code block                                                          */
 /* ------------------------------------------------------------------ */
 
-function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
+const CodeBlockView = memo(function CodeBlockView({
+  node,
+  updateAttributes,
+  editor,
+  getPos,
+}: NodeViewProps) {
   const language = (node.attrs.language as string | null) ?? null;
-  const wrap = Boolean(node.attrs.wrap);
-  const lineNumbers = Boolean(node.attrs.lineNumbers);
+  const wrap = Boolean(node.attrs.wrapLines ?? node.attrs.wrap);
+  const lineNumbers = Boolean(node.attrs.showLineNumbers ?? node.attrs.lineNumbers);
   const { copied, copy } = useCopyFeedback();
   const listId = useId();
   const [languageDraft, setLanguageDraft] = useState(language ?? "");
@@ -171,7 +181,15 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
     if (!languageFocused.current) setLanguageDraft(language ?? "");
   }, [language]);
   const filename = useAttrText((node.attrs.filename as string | null) ?? null, (next) =>
-    updateAttributes({ filename: next }),
+    updateAttributes({ filename: next ? next.slice(0, 120) : null }),
+  );
+  const highlightLines = useAttrText(
+    (node.attrs.highlightLines as string | null) ?? null,
+    (next) => {
+      if (next === null || HIGHLIGHT_LINES_RE.test(next)) {
+        updateAttributes({ highlightLines: next });
+      }
+    },
   );
   const lineCount = node.textContent.split("\n").length;
 
@@ -180,7 +198,7 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
     if (!value) {
       updateAttributes({ language: null });
       setLanguageDraft("");
-    } else if (lowlight.registered(value)) {
+    } else if ((CODE_LANGUAGES as readonly string[]).includes(value) || lowlight.registered(value)) {
       updateAttributes({ language: value });
       setLanguageDraft(value);
     } else {
@@ -240,8 +258,17 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
           aria-label="Filename (optional)"
           placeholder="filename (optional)"
           spellCheck={false}
+          maxLength={120}
           {...filename}
-          className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-2 font-mono text-[12px] text-white/70 placeholder:text-white/35 focus:bg-white/5 focus:outline-2 focus:outline-primary sm:max-w-56"
+          className="h-7 min-w-0 flex-1 rounded-md bg-transparent px-2 font-mono text-[12px] text-white/70 placeholder:text-white/35 focus:bg-white/5 focus:outline-2 focus:outline-primary sm:max-w-44"
+        />
+        <input
+          aria-label="Highlight lines (e.g. 3,5-7)"
+          placeholder="hl: 3,5-7"
+          spellCheck={false}
+          maxLength={60}
+          {...highlightLines}
+          className="h-7 w-24 rounded-md bg-white/5 px-2 font-mono text-[11px] text-white/75 placeholder:text-white/35 focus:outline-2 focus:outline-primary"
         />
         <span className="ml-auto flex items-center gap-0.5">
           <button
@@ -259,7 +286,7 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
             title="Toggle line wrap"
             aria-label="Toggle line wrap"
             aria-pressed={wrap}
-            onClick={() => updateAttributes({ wrap: !wrap })}
+            onClick={() => updateAttributes({ wrapLines: !wrap, wrap: !wrap })}
             className={cn(
               headerBtn,
               wrap ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white",
@@ -272,7 +299,9 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
             title="Toggle line numbers"
             aria-label="Toggle line numbers"
             aria-pressed={lineNumbers}
-            onClick={() => updateAttributes({ lineNumbers: !lineNumbers })}
+            onClick={() =>
+              updateAttributes({ showLineNumbers: !lineNumbers, lineNumbers: !lineNumbers })
+            }
             className={cn(
               headerBtn,
               lineNumbers
@@ -317,7 +346,7 @@ function CodeBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
       </div>
     </NodeViewWrapper>
   );
-}
+});
 
 /**
  * CodeBlockLowlight + DEVNOTES attrs (filename/wrap/lineNumbers) and the
@@ -335,11 +364,23 @@ export const DevnotesCodeBlock = CodeBlockLowlight.extend({
         renderHTML: (attributes: Record<string, unknown>) =>
           attributes.filename ? { "data-filename": attributes.filename } : {},
       },
+      highlightLines: {
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-highlight-lines"),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.highlightLines ? { "data-highlight-lines": attributes.highlightLines } : {},
+      },
       wrap: {
         default: false,
         parseHTML: (element: HTMLElement) => element.getAttribute("data-wrap") === "true",
         renderHTML: (attributes: Record<string, unknown>) =>
           attributes.wrap ? { "data-wrap": "true" } : {},
+      },
+      wrapLines: {
+        default: false,
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-wrap-lines") === "true",
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.wrapLines ? { "data-wrap-lines": "true" } : {},
       },
       lineNumbers: {
         default: false,
@@ -347,6 +388,13 @@ export const DevnotesCodeBlock = CodeBlockLowlight.extend({
           element.getAttribute("data-line-numbers") === "true",
         renderHTML: (attributes: Record<string, unknown>) =>
           attributes.lineNumbers ? { "data-line-numbers": "true" } : {},
+      },
+      showLineNumbers: {
+        default: false,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute("data-show-line-numbers") === "true",
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.showLineNumbers ? { "data-show-line-numbers": "true" } : {},
       },
     };
   },
@@ -356,12 +404,176 @@ export const DevnotesCodeBlock = CodeBlockLowlight.extend({
 });
 
 /* ------------------------------------------------------------------ */
+/* Code group (multi-file 2–6 tabs)                                    */
+/* ------------------------------------------------------------------ */
+
+export function codeGroupNode() {
+  return {
+    type: "codeGroup",
+    content: [
+      {
+        type: "codeBlock",
+        attrs: {
+          language: "typescript",
+          filename: "file-a.ts",
+          showLineNumbers: true,
+          wrapLines: false,
+        },
+        content: [{ type: "text", text: "export const example = true;" }],
+      },
+      {
+        type: "codeBlock",
+        attrs: {
+          language: "bash",
+          filename: "terminal.sh",
+          showLineNumbers: false,
+          wrapLines: false,
+        },
+        content: [{ type: "text", text: "pnpm test" }],
+      },
+    ],
+  };
+}
+
+const CodeGroupView = memo(function CodeGroupView({
+  node,
+  editor,
+  getPos,
+}: NodeViewProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const childCount = node.childCount;
+  const clamped = Math.min(activeIndex, Math.max(0, childCount - 1));
+  const tabs: { label: string; lang: string | null }[] = [];
+  node.forEach((child) => {
+    const fn = typeof child.attrs.filename === "string" ? child.attrs.filename.trim() : "";
+    const lang = typeof child.attrs.language === "string" ? child.attrs.language.trim() : "";
+    tabs.push({ label: fn || lang || "code", lang: lang || null });
+  });
+
+  function addTab() {
+    if (childCount >= 6) return;
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (pos === undefined) return;
+    const endPos = pos + node.nodeSize - 1;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(endPos, {
+        type: "codeBlock",
+        attrs: {
+          language: "typescript",
+          filename: `file-${childCount + 1}.ts`,
+          showLineNumbers: false,
+          wrapLines: false,
+        },
+        content: [{ type: "text", text: "// New tab" }],
+      })
+      .run();
+    setActiveIndex(childCount);
+  }
+
+  function removeTab(index: number) {
+    if (childCount <= 2) return;
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (pos === undefined) return;
+    let offset = pos + 1;
+    for (let i = 0; i < childCount; i += 1) {
+      const child = node.child(i);
+      if (i === index) {
+        editor.view.dispatch(editor.state.tr.delete(offset, offset + child.nodeSize));
+        setActiveIndex((prev) => Math.max(0, Math.min(prev, childCount - 2)));
+        return;
+      }
+      offset += child.nodeSize;
+    }
+  }
+
+  return (
+    <NodeViewWrapper className="devnotes-code-group my-6 overflow-hidden rounded-xl border border-border bg-code-surface">
+      <div
+        contentEditable={false}
+        onKeyDown={(event) => event.stopPropagation()}
+        className="flex flex-wrap items-center gap-1 border-b border-white/10 bg-white/[0.03] px-3 py-1.5"
+      >
+        <Files className="mr-1 h-4 w-4 shrink-0 text-white/60" aria-hidden />
+        <div role="tablist" aria-label="Code group tabs" className="flex flex-wrap items-center gap-1">
+          {tabs.map((tab, i) => (
+            <div key={i} className="inline-flex items-center">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={i === clamped}
+                onClick={() => setActiveIndex(i)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-mono text-[12px] transition-colors",
+                  i === clamped
+                    ? "bg-white/15 font-medium text-white"
+                    : "text-white/60 hover:bg-white/10 hover:text-white",
+                )}
+              >
+                {tab.label}
+              </button>
+              {childCount > 2 && i === clamped && (
+                <button
+                  type="button"
+                  aria-label={`Remove tab ${tab.label}`}
+                  title="Remove tab"
+                  onClick={() => removeTab(i)}
+                  className="ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded text-white/50 hover:bg-error-soft/20 hover:text-error"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {childCount < 6 && (
+          <button
+            type="button"
+            onClick={addTab}
+            aria-label="Add code tab"
+            className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-white/70 hover:bg-white/10 hover:text-white"
+          >
+            <Plus className="h-3.5 w-3.5" /> Tab
+          </button>
+        )}
+      </div>
+      <div className="devnotes-code-group-editor p-2 [&_.devnotes-codeblock]:my-0 [&_.devnotes-codeblock]:rounded-lg [&_.devnotes-codeblock]:border [&_.devnotes-codeblock]:border-white/10">
+        <p className="px-2 pb-1 text-[11px] text-white/45">
+          All {childCount} tabs are editable below; readers see an interactive tab bar.
+        </p>
+        <NodeViewContent className="space-y-2" />
+      </div>
+    </NodeViewWrapper>
+  );
+});
+
+export const CodeGroup = Node.create({
+  name: "codeGroup",
+  group: "block",
+  content: "codeBlock{2,6}",
+  defining: true,
+
+  parseHTML() {
+    return [{ tag: "div[data-code-group]" }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-code-group": "" }), 0];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(CodeGroupView);
+  },
+});
+
+/* ------------------------------------------------------------------ */
 /* Code output                                                         */
 /* ------------------------------------------------------------------ */
 
 function CodeOutputView({ node, updateAttributes }: NodeViewProps) {
   const label = (node.attrs.label as string) || "Output";
-  const collapsible = Boolean(node.attrs.collapsible);
+  const collapsed = Boolean(node.attrs.collapsed ?? node.attrs.collapsible);
   const { copied, copy } = useCopyFeedback();
   const labels: string[] = (CODE_OUTPUT_LABELS as readonly string[]).includes(label)
     ? [...CODE_OUTPUT_LABELS]
@@ -389,18 +601,18 @@ function CodeOutputView({ node, updateAttributes }: NodeViewProps) {
         </select>
         <button
           type="button"
-          aria-pressed={collapsible}
-          title="Let readers collapse this output"
-          onClick={() => updateAttributes({ collapsible: !collapsible })}
+          aria-pressed={collapsed}
+          title="Collapse output by default for readers"
+          onClick={() => updateAttributes({ collapsed: !collapsed, collapsible: !collapsed })}
           className={cn(
             headerBtn,
-            collapsible
+            collapsed
               ? "bg-pill text-primary"
               : "text-muted hover:bg-surface hover:text-ink",
           )}
         >
           <ChevronDown className="h-3.5 w-3.5" />
-          Collapsible
+          Collapsed by default
         </button>
         <button
           type="button"
@@ -442,6 +654,13 @@ export const CodeOutput = Node.create({
           element.getAttribute("data-collapsible") === "true",
         renderHTML: (attributes: Record<string, unknown>) =>
           attributes.collapsible ? { "data-collapsible": "true" } : {},
+      },
+      collapsed: {
+        default: false,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute("data-collapsed") === "true",
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.collapsed ? { "data-collapsed": "true" } : {},
       },
     };
   },

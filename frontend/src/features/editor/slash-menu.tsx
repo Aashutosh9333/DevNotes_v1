@@ -7,6 +7,8 @@ import {
   ChevronRight,
   CircleCheck,
   Code2,
+  Files,
+  GitBranch,
   Heading2,
   Heading3,
   Heading4,
@@ -20,6 +22,7 @@ import {
   Network,
   OctagonAlert,
   Quote,
+  Sigma,
   SquarePlay,
   Table as TableIcon,
   Terminal,
@@ -30,8 +33,10 @@ import {
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import type { EmbedProvider } from "@/lib/embed";
+import { DEFAULT_MERMAID_CODE } from "@/features/editor/mermaid-block";
 import {
   calloutMeta,
+  codeGroupNode,
   detailsNode,
   insertCodeOutput,
   type CalloutVariant,
@@ -46,17 +51,13 @@ export interface SlashItem {
   description: string;
   keywords: string;
   icon: LucideIcon;
-  /**
-   * Set for blocks whose node types arrive in a later batch. The item is
-   * shown but disabled — it never fake-inserts an unknown node.
-   * (No current item uses this; kept for future batches.)
-   */
   disabledReason?: string;
   run?: (ctx: {
     editor: Editor;
     range: Range;
     onInsertImage: () => void;
     onInsertEmbed: (provider: EmbedProvider) => void;
+    onInsertMath: (kind: "inline" | "block") => void;
   }) => void;
 }
 
@@ -224,6 +225,58 @@ export const SLASH_ITEMS: SlashItem[] = [
     },
   },
   {
+    id: "code-group",
+    group: "Technical",
+    title: "Code group (tabs)",
+    description: "Multi-file tabbed code blocks (2–6)",
+    keywords: "codegroup tabs multi file snippet",
+    icon: Files,
+    run: ({ editor, range }) =>
+      editor.chain().focus().deleteRange(range).insertContent(codeGroupNode()).run(),
+  },
+  {
+    id: "mermaid",
+    group: "Technical",
+    title: "Architecture Diagram",
+    description: "Live Mermaid flowchart, sequence, or ERD",
+    keywords: "mermaid diagram flowchart sequence erd architecture",
+    icon: GitBranch,
+    run: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "mermaidBlock",
+          attrs: { code: DEFAULT_MERMAID_CODE, caption: null, height: null },
+        })
+        .run(),
+  },
+  {
+    id: "block-math",
+    group: "Technical",
+    title: "Block Math (KaTeX)",
+    description: "Centered LaTeX equation block ($$...$$)",
+    keywords: "math latex katex formula equation block",
+    icon: Sigma,
+    run: ({ editor, range, onInsertMath }) => {
+      editor.chain().focus().deleteRange(range).run();
+      onInsertMath("block");
+    },
+  },
+  {
+    id: "inline-math",
+    group: "Technical",
+    title: "Inline Math (KaTeX)",
+    description: "Inline LaTeX expression ($...$)",
+    keywords: "math latex katex formula inline",
+    icon: Sigma,
+    run: ({ editor, range, onInsertMath }) => {
+      editor.chain().focus().deleteRange(range).run();
+      onInsertMath("inline");
+    },
+  },
+  {
     id: "image",
     group: "Media",
     title: "Image",
@@ -326,7 +379,7 @@ const SlashMenuList = forwardRef<
 
   if (items.length === 0) {
     return (
-      <div className="w-72 rounded-xl border border-border bg-surface p-4 text-sm text-muted shadow-xl">
+      <div className="w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface p-4 text-sm text-muted shadow-xl">
         No blocks match. Press Esc to dismiss.
       </div>
     );
@@ -336,7 +389,7 @@ const SlashMenuList = forwardRef<
     <div
       role="listbox"
       aria-label="Insert block"
-      className="max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-surface p-1.5 shadow-xl"
+      className="max-h-[min(20rem,45vh)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 shadow-xl"
     >
       {GROUP_ORDER.map((group) => {
         const groupItems = items.filter((item) => item.group === group);
@@ -408,6 +461,7 @@ const SlashMenuList = forwardRef<
 export function slashCommandExtension(
   onInsertImage: () => void,
   onInsertEmbed: (provider: EmbedProvider) => void = () => {},
+  onInsertMath: (kind: "inline" | "block") => void = () => {},
 ) {
   return Extension.create({
     name: "slashCommand",
@@ -431,7 +485,7 @@ export function slashCommandExtension(
           },
           items: ({ query }) => filterSlashItems(query),
           command: ({ editor, range, props }) => {
-            props.run?.({ editor, range, onInsertImage, onInsertEmbed });
+            props.run?.({ editor, range, onInsertImage, onInsertEmbed, onInsertMath });
           },
           render: () => {
             let component: ReactRenderer<SlashMenuListHandle> | null = null;

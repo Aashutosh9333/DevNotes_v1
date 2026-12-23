@@ -1,6 +1,6 @@
 "use client";
 
-import type { Editor } from "@tiptap/react";
+import { useEditorState, type Editor } from "@tiptap/react";
 import {
   ArrowDownToLine,
   ArrowLeftToLine,
@@ -14,28 +14,51 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useReducer } from "react";
 import { cn } from "@/lib/cn";
 
 /**
  * Contextual table toolbar: a fixed bar directly above the editor
  * canvas, shown only while the cursor/selection is inside a table.
- * (A floating bubble would fight the text-selection bubble menu and
- * the mobile bottom sheets; a fixed bar is predictable on both.)
- * Buttons disable via editor.can() — e.g. Merge needs a multi-cell
- * selection, Split needs a merged cell.
+ * Subscribes via granular `useEditorState` so only table state changes
+ * trigger a re-render.
  */
 export function TableToolbar({ editor }: { editor: Editor }) {
-  const [, forceRender] = useReducer((x: number) => x + 1, 0);
-  useEffect(() => {
-    const onTransaction = () => forceRender();
-    editor.on("transaction", onTransaction);
-    return () => {
-      editor.off("transaction", onTransaction);
-    };
-  }, [editor]);
+  const tableState = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => {
+      const inTable = instance.isActive("table");
+      if (!inTable) {
+        return {
+          inTable: false,
+          canRowBefore: false,
+          canRowAfter: false,
+          canDeleteRow: false,
+          canColBefore: false,
+          canColAfter: false,
+          canDeleteCol: false,
+          canToggleHeader: false,
+          canMerge: false,
+          canSplit: false,
+          canDeleteTable: false,
+        };
+      }
+      return {
+        inTable: true,
+        canRowBefore: instance.can().addRowBefore(),
+        canRowAfter: instance.can().addRowAfter(),
+        canDeleteRow: instance.can().deleteRow(),
+        canColBefore: instance.can().addColumnBefore(),
+        canColAfter: instance.can().addColumnAfter(),
+        canDeleteCol: instance.can().deleteColumn(),
+        canToggleHeader: instance.can().toggleHeaderRow(),
+        canMerge: instance.can().mergeCells(),
+        canSplit: instance.can().splitCell(),
+        canDeleteTable: instance.can().deleteTable(),
+      };
+    },
+  });
 
-  if (!editor.isActive("table")) return null;
+  if (!tableState.inTable) return null;
 
   const chain = () => editor.chain().focus();
   const items: {
@@ -49,61 +72,61 @@ export function TableToolbar({ editor }: { editor: Editor }) {
       label: "Row above",
       icon: ArrowUpToLine,
       run: () => chain().addRowBefore().run(),
-      disabled: !editor.can().addRowBefore(),
+      disabled: !tableState.canRowBefore,
     },
     {
       label: "Row below",
       icon: ArrowDownToLine,
       run: () => chain().addRowAfter().run(),
-      disabled: !editor.can().addRowAfter(),
+      disabled: !tableState.canRowAfter,
     },
     {
       label: "Delete row",
       icon: Rows3,
       run: () => chain().deleteRow().run(),
-      disabled: !editor.can().deleteRow(),
+      disabled: !tableState.canDeleteRow,
     },
     {
       label: "Column left",
       icon: ArrowLeftToLine,
       run: () => chain().addColumnBefore().run(),
-      disabled: !editor.can().addColumnBefore(),
+      disabled: !tableState.canColBefore,
     },
     {
       label: "Column right",
       icon: ArrowRightToLine,
       run: () => chain().addColumnAfter().run(),
-      disabled: !editor.can().addColumnAfter(),
+      disabled: !tableState.canColAfter,
     },
     {
       label: "Delete column",
       icon: Columns3,
       run: () => chain().deleteColumn().run(),
-      disabled: !editor.can().deleteColumn(),
+      disabled: !tableState.canDeleteCol,
     },
     {
       label: "Header row",
       icon: TableProperties,
       run: () => chain().toggleHeaderRow().run(),
-      disabled: !editor.can().toggleHeaderRow(),
+      disabled: !tableState.canToggleHeader,
     },
     {
       label: "Merge cells",
       icon: Merge,
       run: () => chain().mergeCells().run(),
-      disabled: !editor.can().mergeCells(),
+      disabled: !tableState.canMerge,
     },
     {
       label: "Split cell",
       icon: Split,
       run: () => chain().splitCell().run(),
-      disabled: !editor.can().splitCell(),
+      disabled: !tableState.canSplit,
     },
     {
       label: "Delete table",
       icon: Trash2,
       run: () => chain().deleteTable().run(),
-      disabled: !editor.can().deleteTable(),
+      disabled: !tableState.canDeleteTable,
       danger: true,
     },
   ];

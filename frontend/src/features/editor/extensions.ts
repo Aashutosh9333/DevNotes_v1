@@ -1,4 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
+import FileHandler from "@tiptap/extension-file-handler";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
@@ -8,11 +9,19 @@ import {
   Embed,
   MediaImage,
   UploadPlaceholderExtension,
+  uploadAndInsert,
+  type UploadMessage,
 } from "@/features/editor/media-blocks";
+import {
+  createMathExtensions,
+  type MathEditTarget,
+} from "@/features/editor/math-blocks";
+import { MermaidBlock } from "@/features/editor/mermaid-block";
 import { slashCommandExtension } from "@/features/editor/slash-menu";
 import type { EmbedProvider } from "@/lib/embed";
 import {
   Callout,
+  CodeGroup,
   CodeOutput,
   Details,
   DetailsSummary,
@@ -126,18 +135,23 @@ export function handleSmartUrlPaste(editor: Editor, event: ClipboardEvent): bool
 export function editorExtensions(options?: {
   onInsertImage?: () => void;
   onInsertEmbed?: (provider: EmbedProvider) => void;
+  onUploadMessage?: UploadMessage;
+  onEditMath?: (target: MathEditTarget) => void;
+  onInsertMath?: (kind: "inline" | "block") => void;
 }) {
+  const onUploadMessage: UploadMessage = options?.onUploadMessage ?? (() => {});
   return [
     StarterKit.configure({
       heading: { levels: [2, 3, 4] },
       link: { openOnClick: false, autolink: true },
-      // Underline is outside the contract's mark allowlist.
       underline: false,
-      // Replaced by DevnotesCodeBlock (CodeBlockLowlight) below.
       codeBlock: false,
     }),
     DevnotesCodeBlock.configure({ lowlight, defaultLanguage: "plaintext" }),
+    CodeGroup,
     CodeOutput,
+    MermaidBlock,
+    ...createMathExtensions(options?.onEditMath),
     Details,
     DetailsSummary,
     TaskList,
@@ -145,6 +159,17 @@ export function editorExtensions(options?: {
     MediaImage,
     Embed,
     UploadPlaceholderExtension,
+    FileHandler.configure({
+      consumePasteEvent: true,
+      onDrop: (editor, files, pos) => {
+        void uploadAndInsert(editor, files, pos, onUploadMessage);
+      },
+      onPaste: (editor, files) => {
+        const { from, to, empty } = editor.state.selection;
+        if (!empty) editor.chain().focus().deleteRange({ from, to }).run();
+        void uploadAndInsert(editor, files, from, onUploadMessage);
+      },
+    }),
     TableKit.configure({ table: { resizable: false } }),
     Placeholder.configure({
       placeholder: "Start writing your article…  (type / for blocks, ## for a heading)",
@@ -154,6 +179,7 @@ export function editorExtensions(options?: {
     slashCommandExtension(
       options?.onInsertImage ?? (() => {}),
       options?.onInsertEmbed ?? (() => {}),
+      options?.onInsertMath ?? (() => {}),
     ),
   ];
 }

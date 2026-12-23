@@ -6,20 +6,22 @@ import { cn } from "@/lib/cn";
 
 /**
  * Published codeOutput block: plain mono text (React-escaped), muted
- * surface, copy button, and a collapse toggle when the author marked the
- * block collapsible. Starts expanded.
+ * surface (#F1F3F8 light / muted dark slate), copy button, and collapse toggle.
  */
 export function OutputBlock({
   text,
   label,
   collapsible,
+  defaultCollapsed = false,
 }: {
   text: string;
   label: string;
   collapsible: boolean;
+  defaultCollapsed?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!defaultCollapsed);
+  const canToggle = collapsible || defaultCollapsed;
 
   async function copy() {
     try {
@@ -37,7 +39,7 @@ export function OutputBlock({
       <span className="text-[12px] font-semibold tracking-wide text-muted uppercase">
         {label}
       </span>
-      {collapsible && (
+      {canToggle && (
         <ChevronDown
           className={cn("h-4 w-4 text-muted transition-transform", !open && "-rotate-90")}
           aria-hidden
@@ -49,7 +51,7 @@ export function OutputBlock({
   return (
     <div className="my-6 overflow-hidden rounded-xl border border-border bg-surface-subtle">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2">
-        {collapsible ? (
+        {canToggle ? (
           <button
             type="button"
             onClick={() => setOpen((value) => !value)}

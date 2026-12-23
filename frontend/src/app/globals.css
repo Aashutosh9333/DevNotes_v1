@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -391,4 +392,32 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Shiki dual-theme token colors (zero client highlighting JS on public articles). */
+.shiki-tok {
+  color: var(--shiki-light);
+}
+.dark .shiki-tok {
+  color: var(--shiki-dark);
+}
+
+/* KaTeX math layout & dark-mode safety. */
+.devnotes-math-display .katex-display {
+  margin: 0;
+  padding: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.dark .katex {
+  color: var(--ink);
+}
+
+/* Hide/subtle scrollbar utility for horizontally scrollable mobile editor toolbar. */
+.devnotes-toolbar-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.devnotes-toolbar-scroll::-webkit-scrollbar {
+  display: none;
 }

@@ -316,4 +316,153 @@ describe("content schema: rejected documents", () => {
     const hugeText = doc(p(text("a".repeat(1_000_001))));
     expect(accepts(hugeText)).toBe(false);
   });
+
+  it("rejects malformed highlightLines, unknown languages, and invalid codeGroup sizes", () => {
+    expect(
+      accepts(
+        doc({
+          type: "codeBlock",
+          attrs: { language: "typescript", highlightLines: "1,3-5;alert(1)" },
+          content: [text("x")],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(
+        doc({
+          type: "codeBlock",
+          attrs: { language: "brainfuck" },
+          content: [text("+++")],
+        }),
+      ),
+    ).toBe(false);
+    // codeGroup requires 2–6 codeBlock children
+    expect(
+      accepts(
+        doc({
+          type: "codeGroup",
+          content: [{ type: "codeBlock", attrs: { language: "ts" }, content: [text("1")] }],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(
+        doc({
+          type: "codeGroup",
+          content: Array.from({ length: 7 }, () => ({
+            type: "codeBlock",
+            attrs: { language: "typescript" },
+            content: [text("1")],
+          })),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(doc({ type: "codeGroup", content: [p(text("not a codeBlock")), p(text("no"))] })),
+    ).toBe(false);
+  });
+
+  it("rejects XSS/HTML injection and oversized payloads in mermaidBlock and math nodes", () => {
+    expect(
+      accepts(
+        doc({
+          type: "mermaidBlock",
+          attrs: { code: "graph TD\nA[<script>alert(1)</script>]-->B" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(
+        doc({
+          type: "mermaidBlock",
+          attrs: { code: 'flowchart LR\nclick A "javascript:alert(1)"' },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(
+        doc({
+          type: "mermaidBlock",
+          attrs: { code: 'flowchart LR\nA["<img src=x onerror=alert(1)>"]-->B' },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      accepts(doc({ type: "mermaidBlock", attrs: { code: "A".repeat(15_001) } })),
+    ).toBe(false);
+    expect(
+      accepts(doc(p({ type: "inlineMath", attrs: { latex: "x".repeat(1_001) } }))),
+    ).toBe(false);
+    expect(
+      accepts(doc({ type: "blockMath", attrs: { latex: "x".repeat(4_001) } })),
+    ).toBe(false);
+    expect(
+      accepts(doc({ type: "safeEmbed", attrs: { provider: "vimeo", embedId: "123456" } })),
+    ).toBe(false);
+  });
+});
+
+describe("content schema: Milestone 2 super-blocks", () => {
+  it("accepts codeGroup, upgraded codeBlock, codeOutput, mermaidBlock, inlineMath, blockMath, note callout, and safeEmbed", () => {
+    const rich = doc(
+      {
+        type: "codeGroup",
+        content: [
+          {
+            type: "codeBlock",
+            attrs: {
+              language: "prisma",
+              filename: "schema.prisma",
+              highlightLines: "2, 4-5",
+              showLineNumbers: true,
+              wrapLines: false,
+            },
+            content: [text("model Post {\n  id String @id\n}")],
+          },
+          {
+            type: "codeBlock",
+            attrs: {
+              language: "typescript",
+              filename: "posts.service.ts",
+              highlightLines: "1",
+              showLineNumbers: false,
+              wrapLines: true,
+            },
+            content: [text("export const ok = true;")],
+          },
+        ],
+      },
+      {
+        type: "codeOutput",
+        attrs: { label: "Terminal", collapsed: true },
+        content: [text("PASS 48/48")],
+      },
+      {
+        type: "mermaidBlock",
+        attrs: {
+          code: "sequenceDiagram\n  Client->>API: POST /posts\n  API-->>Client: 201 Created",
+          caption: "Publish sequence",
+          height: 360,
+        },
+      },
+      p(
+        text("Time complexity: "),
+        { type: "inlineMath", attrs: { latex: "O(n \\log n)" } },
+      ),
+      {
+        type: "blockMath",
+        attrs: { latex: "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}" },
+      },
+      {
+        type: "callout",
+        attrs: { variant: "note", title: "Note" },
+        content: [p(text("Backwards-compatible note variant."))],
+      },
+      {
+        type: "safeEmbed",
+        attrs: { provider: "youtube", embedId: "dQw4w9WgXcQ", title: "Walkthrough" },
+      },
+    );
+    expect(accepts(rich)).toBe(true);
+  });
 });

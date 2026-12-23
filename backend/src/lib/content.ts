@@ -21,6 +21,16 @@ export function extractText(contentJson: unknown): string {
   const walk = (node: unknown): void => {
     if (!isNode(node)) return;
     if (typeof node.text === "string") parts.push(node.text);
+    // Index captions & math formulas for full-text search without leaking raw Mermaid syntax noise.
+    if (node.type === "mermaidBlock" && typeof node.attrs?.caption === "string") {
+      parts.push(node.attrs.caption, " ");
+    }
+    if (
+      (node.type === "inlineMath" || node.type === "blockMath") &&
+      typeof node.attrs?.latex === "string"
+    ) {
+      parts.push(node.attrs.latex, " ");
+    }
     if (Array.isArray(node.content)) {
       for (const child of node.content) walk(child);
       // Block boundaries become spaces so words never fuse together.

@@ -871,6 +871,152 @@ describe("content schema hardening (Batch 5)", () => {
     expect(legacy.status).toBe(200);
     expect(JSON.stringify(legacy.body.data.contentJson)).toContain("legacy note");
   });
+
+  it("round-trips Milestone 2 super-blocks (codeGroup, codeOutput, mermaidBlock, inlineMath, blockMath, safeEmbed) and rejects XSS payloads", async () => {
+    await fetchCsrf();
+    const created = await agent
+      .post("/api/v1/admin/posts")
+      .set("x-csrf-token", csrf)
+      .send({
+        title: `M2 Super Blocks ${runId}`,
+        contentJson: {
+          type: "doc",
+          content: [
+            {
+              type: "codeGroup",
+              content: [
+                {
+                  type: "codeBlock",
+                  attrs: {
+                    language: "prisma",
+                    filename: "schema.prisma",
+                    highlightLines: "1,3-4",
+                    showLineNumbers: true,
+                    wrapLines: false,
+                  },
+                  content: [{ type: "text", text: "model Post {\n  id String @id\n}" }],
+                },
+                {
+                  type: "codeBlock",
+                  attrs: {
+                    language: "typescript",
+                    filename: "route.ts",
+                    highlightLines: "1",
+                    showLineNumbers: false,
+                    wrapLines: true,
+                  },
+                  content: [{ type: "text", text: "export const ok = true;" }],
+                },
+              ],
+            },
+            {
+              type: "codeOutput",
+              attrs: { label: "Terminal", collapsed: false },
+              content: [{ type: "text", text: "All tests passed" }],
+            },
+            {
+              type: "mermaidBlock",
+              attrs: {
+                code: "sequenceDiagram\n  Client->>Server: Request\n  Server-->>Client: 200 OK",
+                caption: "Request flow",
+              },
+            },
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Complexity " },
+                { type: "inlineMath", attrs: { latex: "O(n \\log n)" } },
+              ],
+            },
+            {
+              type: "blockMath",
+              attrs: { latex: "\\sum_{i=1}^n i = \\frac{n(n+1)}{2}" },
+            },
+            {
+              type: "safeEmbed",
+              attrs: { provider: "youtube", embedId: "dQw4w9WgXcQ", title: "Demo" },
+            },
+          ],
+        },
+      });
+    expect(created.status).toBe(201);
+    const id = created.body.data.id as string;
+    const slug = created.body.data.slug as string;
+
+    try {
+      const pub = await agent
+        .post(`/api/v1/admin/posts/${id}/publish`)
+        .set("x-csrf-token", csrf);
+      expect(pub.status).toBe(200);
+
+      const fetched = await request(app).get(`/api/v1/public/posts/${slug}`);
+      expect(fetched.status).toBe(200);
+      const jsonStr = JSON.stringify(fetched.body.data.contentJson);
+      expect(jsonStr).toContain("codeGroup");
+      expect(jsonStr).toContain("mermaidBlock");
+      expect(jsonStr).toContain("inlineMath");
+      expect(jsonStr).toContain("blockMath");
+      expect(jsonStr).toContain("safeEmbed");
+
+      // Reject XSS in mermaidBlock via API
+      const badMermaid = await agent
+        .patch(`/api/v1/admin/posts/${id}`)
+        .set("x-csrf-token", csrf)
+        .send({
+          version: pub.body.data.version,
+          contentJson: {
+            type: "doc",
+            content: [
+              {
+                type: "mermaidBlock",
+                attrs: { code: 'graph TD\nA[<script>alert(1)</script>]-->B' },
+              },
+            ],
+          },
+        });
+      expect(badMermaid.status).toBe(400);
+
+      // Reject malformed highlightLines via API
+      const badLines = await agent
+        .patch(`/api/v1/admin/posts/${id}`)
+        .set("x-csrf-token", csrf)
+        .send({
+          version: pub.body.data.version,
+          contentJson: {
+            type: "doc",
+            content: [
+              {
+                type: "codeBlock",
+                attrs: { language: "typescript", highlightLines: "drop table" },
+                content: [{ type: "text", text: "x" }],
+              },
+            ],
+          },
+        });
+      expect(badLines.status).toBe(400);
+
+      // Reject non-allowlisted embed domain/provider via API
+      const badEmbed = await agent
+        .patch(`/api/v1/admin/posts/${id}`)
+        .set("x-csrf-token", csrf)
+        .send({
+          version: pub.body.data.version,
+          contentJson: {
+            type: "doc",
+            content: [
+              {
+                type: "safeEmbed",
+                attrs: { provider: "youtube", embedId: "https://evil.example.com/embed" },
+              },
+            ],
+          },
+        });
+      expect(badEmbed.status).toBe(400);
+    } finally {
+      await fetchCsrf();
+      await prisma.post.delete({ where: { id } });
+    }
+  });
 });
 
 describe("rate limits (W-3, runs last)", () => {

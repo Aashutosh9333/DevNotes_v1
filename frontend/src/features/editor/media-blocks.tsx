@@ -530,7 +530,8 @@ function setPlaceholderProgress(placeholder: UploadPlaceholder, percent: number)
 
 // Mirrors the backend allowlist (adminMedia.ts): raster only, SVG and
 // PDF are not insertable images.
-const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+export const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+export const ALLOWED_IMAGE_MIME_LIST = [...ALLOWED_IMAGE_TYPES];
 const GENERIC_FILENAME_RE =
   /^(image|img|photo|picture|screenshot|clipboard|pasted|untitled|download)[\s_-]*\d*$/i;
 
@@ -541,16 +542,26 @@ export function altFromFilename(filename: string): string {
   return base.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
-async function uploadAndInsert(
+/**
+ * Drop/paste upload helper used by Tiptap 3's FileHandler extension.
+ * All placeholders render immediately as decorations (never saved to doc);
+ * uploads run sequentially through the authenticated Express CSRF endpoint
+ * (`uploadMedia` -> Sharp WebP -> Cloudinary/local disk).
+ */
+export async function uploadAndInsert(
   editor: Editor,
   files: File[],
   pos: number,
   onMessage: UploadMessage,
 ) {
+  const { images, rejected } = splitFiles(files);
+  reportRejected(rejected, onMessage);
+  if (images.length === 0) return;
+
   const insertPos = normalizeInsertPos(editor, pos);
   // All placeholders appear immediately; uploads run sequentially so
   // order (and server load) stays predictable.
-  const queue = files
+  const queue = images
     .map((file) => ({ file, placeholder: addPlaceholder(editor, insertPos, file.name) }))
     .filter(
       (item): item is { file: File; placeholder: UploadPlaceholder } => item.placeholder !== null,

@@ -1,9 +1,9 @@
 "use client";
 
-import type { Editor } from "@tiptap/react";
+import { useEditorState, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { Bold, Code, Eraser, Italic, Link2, Strikethrough, X } from "lucide-react";
-import { useEffect, useReducer, useState } from "react";
+import { useState } from "react";
 import { safeHref } from "@/lib/content";
 import { cn } from "@/lib/cn";
 
@@ -21,30 +21,36 @@ const shouldShowBubbleMenu = ({
   !instance.isActive("codeBlock") &&
   !instance.isActive("codeOutput");
 
+const bubbleOptions = {
+  placement: "top" as const,
+  strategy: "fixed" as const,
+};
+
 /**
  * Floating formatting menu on text selection (Tiptap BubbleMenu from
- * @tiptap/react/menus, which registers the @tiptap/extension-bubble-menu
- * plugin itself). Link editing is a small inline input validated with
- * safeHref — no window.prompt.
+ * @tiptap/react/menus powered by Floating UI). Active formatting marks are
+ * read via granular `useEditorState` selectors so cursor movements never
+ * re-render the parent Writing Studio tree.
  */
 export function EditorBubbleMenu({ editor }: { editor: Editor }) {
-  const [, forceRender] = useReducer((x: number) => x + 1, 0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
 
-  // Keep active states fresh while the menu is up; isolated to this
-  // component so selection changes never re-render the whole studio.
-  useEffect(() => {
-    const onTransaction = () => {
-      if (editor.state.selection.empty) setLinkOpen(false);
-      forceRender();
-    };
-    editor.on("transaction", onTransaction);
-    return () => {
-      editor.off("transaction", onTransaction);
-    };
-  }, [editor]);
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => ({
+      empty: instance.state.selection.empty,
+      bold: instance.isActive("bold"),
+      italic: instance.isActive("italic"),
+      strike: instance.isActive("strike"),
+      code: instance.isActive("code"),
+      link: instance.isActive("link"),
+    }),
+  });
+
+  // Hide the inline link editor cleanly when selection collapses.
+  const showLinkEditor = linkOpen && !active.empty;
 
   const btn = (active: boolean) =>
     cn(
@@ -80,31 +86,31 @@ export function EditorBubbleMenu({ editor }: { editor: Editor }) {
     {
       label: "Bold",
       icon: <Bold className="h-4 w-4" />,
-      active: editor.isActive("bold"),
+      active: active.bold,
       run: () => chain().toggleBold().run(),
     },
     {
       label: "Italic",
       icon: <Italic className="h-4 w-4" />,
-      active: editor.isActive("italic"),
+      active: active.italic,
       run: () => chain().toggleItalic().run(),
     },
     {
       label: "Strikethrough",
       icon: <Strikethrough className="h-4 w-4" />,
-      active: editor.isActive("strike"),
+      active: active.strike,
       run: () => chain().toggleStrike().run(),
     },
     {
       label: "Inline code",
       icon: <Code className="h-4 w-4" />,
-      active: editor.isActive("code"),
+      active: active.code,
       run: () => chain().toggleCode().run(),
     },
     {
       label: "Link",
       icon: <Link2 className="h-4 w-4" />,
-      active: editor.isActive("link"),
+      active: active.link,
       run: openLinkEditor,
     },
     {
@@ -118,11 +124,12 @@ export function EditorBubbleMenu({ editor }: { editor: Editor }) {
   return (
     <BubbleMenu
       editor={editor}
-      updateDelay={150}
+      updateDelay={120}
+      options={bubbleOptions}
       shouldShow={shouldShowBubbleMenu}
-      className="z-50 rounded-xl border border-border bg-surface p-1 shadow-xl"
+      className="z-50 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface p-1 shadow-xl"
     >
-      {linkOpen ? (
+      {showLinkEditor ? (
         <div className="w-72 p-1">
           <label htmlFor="bubble-link-url" className="sr-only">
             Link URL

@@ -1,16 +1,27 @@
 "use client";
 
 import { Check, Copy, WrapText } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import type { HastNode } from "@/lib/highlight";
+import { parseHighlightLines, type HastNode } from "@/lib/highlight";
 
-/**
- * Published code block. Highlighting happens server-side in the renderer
- * (lowlight → hast); tokens arrive as data and render as React elements —
- * no dangerouslySetInnerHTML anywhere. This client component only owns
- * the copy button and the reader's wrap toggle.
- */
+export interface ShikiTokenClient {
+  content: string;
+  lightColor: string;
+  darkColor: string;
+  fontStyle?: number;
+}
+
+export interface ShikiLineClient {
+  lineNumber: number;
+  highlighted: boolean;
+  diff: "add" | "remove" | null;
+  tokens: ShikiTokenClient[];
+}
+
+export interface ShikiCodeResultClient {
+  lines: ShikiLineClient[];
+}
 
 function renderHast(nodes: HastNode[], keyPrefix: string): ReactNode[] {
   return nodes.map((node, index) => {
@@ -29,7 +40,6 @@ interface Token {
   className?: string;
 }
 
-/** Flatten hast to class-carrying text tokens (nested hljs spans merge). */
 function flattenHast(nodes: HastNode[], inherited: string[] = []): Token[] {
   const tokens: Token[] = [];
   for (const node of nodes) {
@@ -44,7 +54,6 @@ function flattenHast(nodes: HastNode[], inherited: string[] = []): Token[] {
   return tokens;
 }
 
-/** Split tokens into logical lines so line numbers align even when wrapped. */
 function tokenLines(code: string, highlighted: HastNode[] | null): Token[][] {
   const tokens = highlighted ? flattenHast(highlighted) : [{ text: code }];
   const lines: Token[][] = [[]];
@@ -57,24 +66,34 @@ function tokenLines(code: string, highlighted: HastNode[] | null): Token[][] {
   return lines;
 }
 
+function detectDiff(line: string): "add" | "remove" | null {
+  if (/^\+(?!\+\+)/.test(line)) return "add";
+  if (/^-(?!--)/.test(line)) return "remove";
+  return null;
+}
+
 export function CodeBlock({
   code,
   language,
   filename = null,
+  highlightLines = null,
   wrap: wrapAttr = false,
   lineNumbers = false,
   highlighted = null,
+  shiki = null,
+  embedded = false,
 }: {
   code: string;
   language: string | null;
   filename?: string | null;
+  highlightLines?: string | null;
   wrap?: boolean;
   lineNumbers?: boolean;
   highlighted?: HastNode[] | null;
+  shiki?: ShikiCodeResultClient | null;
+  embedded?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
-  // Reader toggle starts from the author attr; the renderer keys this
-  // component by the attr so preview changes remount with the new value.
   const [wrap, setWrap] = useState(wrapAttr);
 
   async function copy() {
@@ -87,17 +106,52 @@ export function CodeBlock({
     }
   }
 
-  const headerBtn =
-    "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-primary";
+  const headerBtn = cn(
+    "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+    shiki
+      ? "text-muted hover:bg-surface-subtle hover:text-ink"
+      : "text-white/70 hover:bg-white/10 hover:text-white",
+  );
+
+  const hlSet = parseHighlightLines(highlightLines);
+  const useShiki = Boolean(shiki && shiki.lines.length > 0);
+  const hasLineEnhancements = lineNumbers || hlSet.size > 0 || useShiki;
 
   return (
-    <div className="my-6 overflow-hidden rounded-xl bg-code-surface">
-      <div className="flex items-center gap-2 border-b border-white/10 px-4 py-2">
-        <span className="min-w-0 truncate font-mono text-[11px] tracking-wider text-white/60 uppercase">
+    <div
+      className={cn(
+        "overflow-hidden",
+        !embedded && "my-6 rounded-xl border",
+        useShiki
+          ? embedded
+            ? "bg-surface"
+            : "border-border bg-surface"
+          : embedded
+            ? "bg-code-surface"
+            : "border-border/20 bg-code-surface",
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center gap-2 border-b px-4 py-2",
+          useShiki ? "border-border bg-surface-subtle/60" : "border-white/10",
+        )}
+      >
+        <span
+          className={cn(
+            "min-w-0 truncate font-mono text-[11px] tracking-wider uppercase",
+            useShiki ? "text-ink/80" : "text-white/65",
+          )}
+        >
           {filename || language || "code"}
         </span>
         {filename && language && (
-          <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-white/60 uppercase">
+          <span
+            className={cn(
+              "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] tracking-wider uppercase",
+              useShiki ? "bg-surface text-muted border border-border" : "bg-white/10 text-white/60",
+            )}
+          >
             {language}
           </span>
         )}
@@ -107,7 +161,10 @@ export function CodeBlock({
             onClick={() => setWrap((value) => !value)}
             aria-label="Toggle line wrap"
             aria-pressed={wrap}
-            className={cn(headerBtn, wrap && "bg-white/15 text-white")}
+            className={cn(
+              headerBtn,
+              wrap && (useShiki ? "bg-pill text-primary" : "bg-white/15 text-white"),
+            )}
           >
             <WrapText className="h-3.5 w-3.5" />
             Wrap
@@ -118,33 +175,118 @@ export function CodeBlock({
           </button>
         </span>
       </div>
-      {lineNumbers ? (
-        <div className={cn("py-4 font-mono text-[13px] leading-6 text-[#e6e9f5]", !wrap && "overflow-x-auto")}>
+
+      {useShiki && shiki ? (
+        <div
+          className={cn(
+            "py-3 font-mono text-[13px] leading-6",
+            !wrap && "overflow-x-auto",
+          )}
+        >
           <div className={cn(!wrap && "w-max min-w-full")}>
-            {tokenLines(code, highlighted).map((line, index) => (
-              <div key={index} className="flex px-4">
-                <span
-                  aria-hidden
-                  className="w-8 shrink-0 pr-4 text-right text-white/30 select-none"
-                >
-                  {index + 1}
-                </span>
+            {shiki.lines.map((line) => (
+              <div
+                key={line.lineNumber}
+                className={cn(
+                  "flex px-4",
+                  line.highlighted && "border-l-2 border-primary bg-pill/50 dark:bg-primary/15",
+                  !line.highlighted &&
+                    line.diff === "add" &&
+                    "border-l-2 border-success bg-success-soft/70",
+                  !line.highlighted &&
+                    line.diff === "remove" &&
+                    "border-l-2 border-error bg-error-soft/70",
+                  !line.highlighted && !line.diff && "border-l-2 border-transparent",
+                )}
+              >
+                {lineNumbers && (
+                  <span
+                    aria-hidden
+                    className="w-8 shrink-0 pr-4 text-right text-muted/60 select-none"
+                  >
+                    {line.lineNumber}
+                  </span>
+                )}
                 <code
                   className={cn(
                     "min-w-0 flex-1",
                     wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre",
                   )}
                 >
-                  {line.length === 0
-                    ? " "
-                    : line.map((token, tokenIndex) => (
-                        <span key={tokenIndex} className={token.className}>
-                          {token.text}
+                  {line.tokens.length === 0 || (line.tokens.length === 1 && !line.tokens[0].content)
+                    ? "\u00a0"
+                    : line.tokens.map((tok, ti) => (
+                        <span
+                          key={ti}
+                          className={cn(
+                            "shiki-tok",
+                            tok.fontStyle === 1 && "italic",
+                            tok.fontStyle === 2 && "font-bold",
+                          )}
+                          style={
+                            {
+                              "--shiki-light": tok.lightColor,
+                              "--shiki-dark": tok.darkColor,
+                            } as CSSProperties
+                          }
+                        >
+                          {tok.content}
                         </span>
                       ))}
                 </code>
               </div>
             ))}
+          </div>
+        </div>
+      ) : hasLineEnhancements ? (
+        <div
+          className={cn(
+            "py-3 font-mono text-[13px] leading-6 text-[#e6e9f5]",
+            !wrap && "overflow-x-auto",
+          )}
+        >
+          <div className={cn(!wrap && "w-max min-w-full")}>
+            {tokenLines(code, highlighted).map((line, index) => {
+              const lineNo = index + 1;
+              const isHl = hlSet.has(lineNo);
+              const rawLine = code.split("\n")[index] ?? "";
+              const diff = detectDiff(rawLine);
+              return (
+                <div
+                  key={index}
+                  className={cn(
+                    "flex px-4",
+                    isHl && "border-l-2 border-primary bg-primary/20",
+                    !isHl && diff === "add" && "border-l-2 border-success bg-success/15",
+                    !isHl && diff === "remove" && "border-l-2 border-error bg-error/15",
+                    !isHl && !diff && "border-l-2 border-transparent",
+                  )}
+                >
+                  {lineNumbers && (
+                    <span
+                      aria-hidden
+                      className="w-8 shrink-0 pr-4 text-right text-white/30 select-none"
+                    >
+                      {lineNo}
+                    </span>
+                  )}
+                  <code
+                    className={cn(
+                      "min-w-0 flex-1",
+                      wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre",
+                    )}
+                  >
+                    {line.length === 0
+                      ? "\u00a0"
+                      : line.map((token, tokenIndex) => (
+                          <span key={tokenIndex} className={token.className}>
+                            {token.text}
+                          </span>
+                        ))}
+                  </code>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : (

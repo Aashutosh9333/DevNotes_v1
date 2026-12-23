@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { ArticleCard } from "@/components/cards/article-card";
-import { ContentRenderer } from "@/components/content/renderer";
+import { ArticleStaticContent } from "@/components/content/article-static-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { SafeImage } from "@/components/ui/safe-image";
@@ -153,7 +153,7 @@ export default async function ArticlePage({ params }: { params: Params }) {
 
       <div className="mx-auto mt-4 grid max-w-[1020px] gap-10 lg:grid-cols-[minmax(0,760px)_220px]">
         <article className="min-w-0">
-          <ContentRenderer doc={post.contentJson} />
+          <ArticleStaticContent doc={post.contentJson} />
 
           {post.tags.length > 0 && (
             <ul className="mt-10 flex flex-wrap gap-2" aria-label="Tags">

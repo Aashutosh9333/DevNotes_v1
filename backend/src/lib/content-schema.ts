@@ -1,37 +1,20 @@
 import { z } from "zod";
 
 /**
- * Allowlist validator for Tiptap `contentJson` (Batch 5 hardening).
+ * Allowlist validator for Tiptap `contentJson` (Milestone 2 — 3-way lockstep).
  *
- * The editor (frontend/src/features/editor/{extensions,technical-blocks,
- * media-blocks}.tsx, frontend/src/lib/embed.ts) and the public renderer
- * (frontend/src/components/content/renderer.tsx) agree on exactly this
- * node/mark set; this schema is the backend copy of that contract, so a
- * hand-crafted API payload can never store a document the renderer would
- * have to guess at.
+ * Agrees with:
+ *  - frontend/src/features/editor/{extensions,technical-blocks,media-blocks,
+ *    mermaid-block,math-blocks}.tsx
+ *  - frontend/src/components/content/static-renderer.tsx
+ *  - frontend/src/lib/embed.ts
  *
- * Rules:
- * - Unknown node/mark TYPES are rejected (400). Underline is not a real
- *   mark here (StarterKit runs with `underline: false`), so it rejects too.
- * - Unknown ATTRS (and unknown keys on a node) are stripped, not rejected,
- *   for forward compatibility with newer editor builds.
- * - Attrs the editor sends as `null` (language, filename, caption, title,
- *   width, align, mediaId, …) are nullable; legacy docs that omit the
- *   newer attrs entirely (seed articles: codeBlock {language} only,
- *   callout {variant} only, image {src,alt,title,mediaId}) still pass.
- * - Link hrefs mirror the editor's `safeHref`: http(s)://, mailto:,
- *   site-relative `/path` and `#anchor` (internal links are an editor
- *   feature); javascript:/data:/vbscript:, protocol-relative `//host`
- *   and backslash tricks reject. Image srcs are http(s):// or a
- *   site-relative `/uploads/…` path; data:/blob: reject. URLs carrying
- *   embedded credentials reject.
- * - Embeds store provider + id only, never a raw URL; ids are validated
- *   with the same strict regexes as frontend/src/lib/embed.ts.
- * - Size limits (iterative pre-check, before the recursive parse, so a
- *   deeply nested payload cannot exhaust the stack): ≤5000 typed nodes,
- *   ≤20 node levels, ≤1,000,000 total text characters. A 3,000+ word
- *   article is ~20k characters and a few hundred nodes, far below these.
- *   The 2 MB express.json body limit caps total JSON size on top.
+ * Backwards compatibility:
+ *  - Legacy `codeBlock` attrs (`wrap`, `lineNumbers`) stay accepted alongside
+ *    Milestone 2 attrs (`wrapLines`, `showLineNumbers`, `highlightLines`).
+ *  - Legacy `codeOutput` attr (`collapsible`) stays accepted alongside `collapsed`.
+ *  - Legacy `callout` variants (`info`..`architecture`) stay accepted alongside `note`.
+ *  - Legacy `embed` stays accepted alongside `safeEmbed` (both strictly allowlisted).
  */
 
 export const CONTENT_LIMITS = {
@@ -42,16 +25,58 @@ export const CONTENT_LIMITS = {
   maxStructuralDepth: 64,
   /** Total visited values, bounds unknown-attr junk the stripper walks. */
   maxValues: 40_000,
+  maxMermaidChars: 15_000,
+  maxMermaidCaptionChars: 240,
+  maxInlineMathChars: 1_000,
+  maxBlockMathChars: 4_000,
+  maxCodeGroupTabs: 6,
+  minCodeGroupTabs: 2,
 } as const;
 
 const MAX_TEXT_NODE_CHARS = 200_000;
 const MAX_URL_CHARS = 2048;
 
+export const ALLOWED_CODE_LANGUAGES = [
+  "plaintext",
+  "typescript",
+  "javascript",
+  "tsx",
+  "jsx",
+  "bash",
+  "sh",
+  "shell",
+  "sql",
+  "json",
+  "yaml",
+  "python",
+  "html",
+  "xml",
+  "css",
+  "dockerfile",
+  "nginx",
+  "go",
+  "rust",
+  "cpp",
+  "java",
+  "php",
+  "markdown",
+  "prisma",
+] as const;
+
+const HIGHLIGHT_LINES_RE = /^[0-9,\-\s]{0,60}$/;
+
+/** Rejects raw script tags, javascript:/vbscript:/data: URLs, and inline HTML event handlers. */
+const UNSAFE_MERMAID_RE =
+  /<\s*\/?\s*(script|iframe|object|embed|style|svg|img|link|meta|foreignobject)\b|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html|\bon[a-z]+\s*=/i;
+
+export function isSafeMermaidCode(value: string): boolean {
+  return !UNSAFE_MERMAID_RE.test(value);
+}
+
 /* ------------------------------------------------------------------ */
 /* URL validation                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Whitespace, control characters and backslashes never belong in a URL. */
 function hasUnsafeUrlChars(value: string): boolean {
   if (/\s/.test(value)) return true;
   for (const ch of value) {
@@ -76,7 +101,6 @@ function parseHttpUrl(value: string): boolean {
   }
 }
 
-/** Mirrors frontend safeHref, plus credential rejection. */
 export function isSafeLinkHref(value: string): boolean {
   if (!value || hasUnsafeUrlChars(value)) return false;
   if (value.startsWith("#")) return true;
@@ -95,7 +119,6 @@ export function isSafeLinkHref(value: string): boolean {
 export function isSafeImageSrc(value: string): boolean {
   if (!value || hasUnsafeUrlChars(value)) return false;
   if (value.startsWith("/uploads/")) {
-    // No traversal out of the uploads root, raw or percent-encoded.
     return !/(^|\/)\.\.(\/|$)/.test(value) && !/%2e%2e/i.test(value);
   }
   return parseHttpUrl(value);
@@ -117,11 +140,8 @@ const imageSrc = z
 /* Attr helpers                                                        */
 /* ------------------------------------------------------------------ */
 
-/** String attr the editor may send as null or omit (legacy docs). */
 const nullableString = (max: number) => z.string().max(max).nullable().optional();
-/** Boolean attr; null tolerated, renderer checks `=== true`. */
 const nullableBool = z.boolean().nullable().optional();
-/** Attrs object for nodes that carry none: unknown attrs strip away. */
 const noAttrs = z.object({}).optional();
 
 /* ------------------------------------------------------------------ */
@@ -161,14 +181,19 @@ const textNode = z.object({
 
 const hardBreakNode = z.object({ type: z.literal("hardBreak"), attrs: noAttrs });
 
-const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode]);
+const inlineMathNode = z.object({
+  type: z.literal("inlineMath"),
+  attrs: z.object({
+    latex: z.string().max(CONTENT_LIMITS.maxInlineMathChars),
+  }),
+});
+
+const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode, inlineMathNode]);
 const inlineContent = () => z.array(inlineNode).optional();
-/** Code/output/summary bodies: text only (marks, if present, are allowlisted). */
 const textContent = () => z.array(textNode).optional();
 
 /* ------------------------------------------------------------------ */
-/* Block nodes (recursive via getters; content optional because       */
-/* Tiptap omits empty content arrays)                                  */
+/* Block nodes                                                         */
 /* ------------------------------------------------------------------ */
 
 const paragraphNode = z.object({
@@ -181,8 +206,6 @@ const paragraphNode = z.object({
 
 const headingNode = z.object({
   type: z.literal("heading"),
-  // Editor stores 2–4 (title is the H1); 1–6 accepted so a legacy doc
-  // re-saved from the editor never 400s — the renderer clamps to h2–h4.
   attrs: z
     .object({ level: z.number().int().min(1).max(6).nullable().optional() })
     .optional(),
@@ -250,10 +273,20 @@ const codeBlockNode = z.object({
   type: z.literal("codeBlock"),
   attrs: z
     .object({
-      language: nullableString(64),
-      filename: nullableString(255),
-      wrap: nullableBool,
+      language: z.enum(ALLOWED_CODE_LANGUAGES).nullable().optional(),
+      filename: nullableString(120),
+      highlightLines: z
+        .string()
+        .regex(HIGHLIGHT_LINES_RE, {
+          message: "highlightLines may only contain digits, commas, hyphens, and spaces (max 60)",
+        })
+        .nullable()
+        .optional(),
+      // Milestone 2 attr names + legacy aliases
+      showLineNumbers: nullableBool,
       lineNumbers: nullableBool,
+      wrapLines: nullableBool,
+      wrap: nullableBool,
     })
     .optional(),
   get content() {
@@ -261,14 +294,50 @@ const codeBlockNode = z.object({
   },
 });
 
+const codeGroupNode = z.object({
+  type: z.literal("codeGroup"),
+  attrs: noAttrs,
+  get content() {
+    return z
+      .array(codeBlockNode)
+      .min(CONTENT_LIMITS.minCodeGroupTabs)
+      .max(CONTENT_LIMITS.maxCodeGroupTabs);
+  },
+});
+
 const codeOutputNode = z.object({
   type: z.literal("codeOutput"),
   attrs: z
-    .object({ label: nullableString(120), collapsible: nullableBool })
+    .object({
+      label: nullableString(60),
+      collapsed: nullableBool,
+      collapsible: nullableBool,
+    })
     .optional(),
   get content() {
     return textContent();
   },
+});
+
+const mermaidBlockNode = z.object({
+  type: z.literal("mermaidBlock"),
+  attrs: z.object({
+    code: z
+      .string()
+      .max(CONTENT_LIMITS.maxMermaidChars)
+      .refine(isSafeMermaidCode, {
+        message: "Mermaid source must not contain script tags, javascript: URLs, or raw HTML",
+      }),
+    caption: nullableString(CONTENT_LIMITS.maxMermaidCaptionChars),
+    height: z.number().int().min(120).max(2000).nullable().optional(),
+  }),
+});
+
+const blockMathNode = z.object({
+  type: z.literal("blockMath"),
+  attrs: z.object({
+    latex: z.string().max(CONTENT_LIMITS.maxBlockMathChars),
+  }),
 });
 
 const calloutNode = z.object({
@@ -276,7 +345,7 @@ const calloutNode = z.object({
   attrs: z
     .object({
       variant: z
-        .enum(["info", "tip", "success", "warning", "danger", "architecture"])
+        .enum(["info", "note", "tip", "success", "warning", "danger", "architecture"])
         .nullable()
         .optional(),
       title: nullableString(300),
@@ -299,7 +368,6 @@ const detailsNode = z.object({
   type: z.literal("details"),
   attrs: z.object({ open: nullableBool }).optional(),
   get content() {
-    // detailsSummary first, then blocks; order tolerated (renderer is).
     return z.array(z.discriminatedUnion("type", [detailsSummaryNode, ...blockNodes])).optional();
   },
 });
@@ -320,27 +388,34 @@ const imageNode = z.object({
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const CODEPEN_ID_RE = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9]{1,64}$/;
 
+const embedAttrsSchema = z
+  .object({
+    provider: z.enum(["youtube", "codepen"]),
+    embedId: z.string().max(160),
+    title: nullableString(300),
+  })
+  .superRefine((attrs, ctx) => {
+    const valid =
+      attrs.provider === "youtube"
+        ? YOUTUBE_ID_RE.test(attrs.embedId)
+        : CODEPEN_ID_RE.test(attrs.embedId);
+    if (!valid) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["embedId"],
+        message: `Invalid ${attrs.provider} embed id`,
+      });
+    }
+  });
+
 const embedNode = z.object({
   type: z.literal("embed"),
-  attrs: z
-    .object({
-      provider: z.enum(["youtube", "codepen"]),
-      embedId: z.string().max(160),
-      title: nullableString(300),
-    })
-    .superRefine((attrs, ctx) => {
-      const valid =
-        attrs.provider === "youtube"
-          ? YOUTUBE_ID_RE.test(attrs.embedId)
-          : CODEPEN_ID_RE.test(attrs.embedId);
-      if (!valid) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["embedId"],
-          message: `Invalid ${attrs.provider} embed id`,
-        });
-      }
-    }),
+  attrs: embedAttrsSchema,
+});
+
+const safeEmbedNode = z.object({
+  type: z.literal("safeEmbed"),
+  attrs: embedAttrsSchema,
 });
 
 const tableCellAttrs = z
@@ -392,11 +467,15 @@ const blockNodes = [
   taskListNode,
   horizontalRuleNode,
   codeBlockNode,
+  codeGroupNode,
   codeOutputNode,
+  mermaidBlockNode,
+  blockMathNode,
   calloutNode,
   detailsNode,
   imageNode,
   embedNode,
+  safeEmbedNode,
   tableNode,
 ] as const;
 
@@ -418,9 +497,6 @@ function checkLimits(value: unknown, ctx: z.RefinementCtx): void {
   let nodes = 0;
   let values = 0;
   let textChars = 0;
-  // Explicit stack: [value, nodeDepth, structuralDepth]. Node depth only
-  // grows through `content` children (doc = 1); structural depth grows
-  // through every object/array so junk attrs cannot nest unboundedly.
   const stack: Array<[unknown, number, number]> = [[value, 1, 1]];
   const fail = (message: string) => ctx.addIssue({ code: "custom", message });
 
@@ -474,10 +550,6 @@ function checkLimits(value: unknown, ctx: z.RefinementCtx): void {
   }
 }
 
-/**
- * Full contentJson schema: size pre-check, then the recursive allowlist.
- * Unknown attrs are stripped from the parsed output that gets stored.
- */
 export const contentJsonSchema = z.unknown().superRefine(checkLimits).pipe(docNode);
 
 export type ContentJson = z.infer<typeof docNode>;
