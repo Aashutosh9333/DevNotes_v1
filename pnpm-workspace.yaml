@@ -1,0 +1,10 @@
+packages:
+  - frontend
+  - backend
+
+onlyBuiltDependencies:
+  - prisma
+  - "@prisma/engines"
+  - "@prisma/client"
+  - sharp
+  - esbuild

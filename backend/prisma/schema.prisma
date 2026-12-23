@@ -1,0 +1,318 @@
+// DEVNOTES — Prisma schema (full entity set, blueprint §7 + API contract)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+}
+
+enum PostStatus {
+  draft
+  published
+  scheduled
+  archived
+  trashed
+}
+
+enum MediaUsageType {
+  cover
+  body
+}
+
+enum SubscriberStatus {
+  subscribed
+  unsubscribed
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(ADMIN)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  profile      Profile?
+  posts        Post[]
+  activityLogs ActivityLog[]
+
+  @@map("users")
+}
+
+model Profile {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @unique @map("user_id") @db.Uuid
+  displayName   String   @default("") @map("display_name")
+  authorTitle   String   @default("") @map("author_title")
+  bio           String   @default("")
+  avatarMediaId String?  @map("avatar_media_id") @db.Uuid
+  socialLinks   Json     @default("{}") @map("social_links") @db.JsonB
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatarMedia MediaAsset? @relation("ProfileAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+
+  @@map("profiles")
+}
+
+model Post {
+  id                 String     @id @default(uuid()) @db.Uuid
+  title              String     @default("Untitled article")
+  slug               String     @unique
+  excerpt            String     @default("")
+  contentJson        Json       @default("{\"type\":\"doc\",\"content\":[]}") @map("content_json") @db.JsonB
+  contentText        String     @default("") @map("content_text")
+  status             PostStatus @default(draft)
+  authorId           String     @map("author_id") @db.Uuid
+  coverMediaId       String?    @map("cover_media_id") @db.Uuid
+  isFeatured         Boolean    @default(false) @map("is_featured")
+  version            Int        @default(1)
+  readingTimeMinutes Int        @default(1) @map("reading_time_minutes")
+  seoTitle           String     @default("") @map("seo_title")
+  metaDescription    String     @default("") @map("meta_description")
+  canonicalUrl       String     @default("") @map("canonical_url")
+  robotsIndex        Boolean    @default(true) @map("robots_index")
+  robotsFollow       Boolean    @default(true) @map("robots_follow")
+  publishedAt        DateTime?  @map("published_at") @db.Timestamptz
+  scheduledAt        DateTime?  @map("scheduled_at") @db.Timestamptz
+  deletedAt          DateTime?  @map("deleted_at") @db.Timestamptz
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  author     User           @relation(fields: [authorId], references: [id])
+  coverMedia MediaAsset?    @relation("PostCover", fields: [coverMediaId], references: [id], onDelete: SetNull)
+  categories PostCategory[]
+  tags       PostTag[]
+  media      PostMedia[]
+  revisions  PostRevision[]
+  pageViews  PageView[]
+  projects   Project[]      @relation("ProjectRelatedPost")
+
+  @@index([status, publishedAt])
+  @@index([status, isFeatured, publishedAt])
+  @@index([status, scheduledAt])
+  @@index([updatedAt])
+  @@map("posts")
+}
+
+model PostRevision {
+  id          String   @id @default(uuid()) @db.Uuid
+  postId      String   @map("post_id") @db.Uuid
+  version     Int
+  title       String
+  contentJson Json     @map("content_json") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+  @@map("post_revisions")
+}
+
+model Category {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  slug            String   @unique
+  parentId        String?  @map("parent_id") @db.Uuid
+  description     String   @default("")
+  color           String   @default("")
+  icon            String   @default("")
+  sortOrder       Int      @default(0) @map("sort_order")
+  seoTitle        String   @default("") @map("seo_title")
+  metaDescription String   @default("") @map("meta_description")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  parent   Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[]     @relation("CategoryTree")
+  posts    PostCategory[]
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Tag {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  description String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  posts PostTag[]
+
+  @@map("tags")
+}
+
+model PostCategory {
+  postId     String @map("post_id") @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+
+  post     Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([postId, categoryId])
+  @@index([categoryId, postId])
+  @@map("post_categories")
+}
+
+model PostTag {
+  postId String @map("post_id") @db.Uuid
+  tagId  String @map("tag_id") @db.Uuid
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([postId, tagId])
+  @@index([tagId, postId])
+  @@map("post_tags")
+}
+
+model MediaFolder {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  parentId  String?  @map("parent_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  parent   MediaFolder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children MediaFolder[] @relation("FolderTree")
+  assets   MediaAsset[]
+
+  @@map("media_folders")
+}
+
+model MediaAsset {
+  id           String   @id @default(uuid()) @db.Uuid
+  folderId     String?  @map("folder_id") @db.Uuid
+  filename     String
+  originalName String   @map("original_name")
+  provider     String   @default("local")
+  assetKey     String   @map("asset_key")
+  url          String
+  mimeType     String   @map("mime_type")
+  sizeBytes    Int      @map("size_bytes")
+  width        Int?
+  height       Int?
+  altText      String   @default("") @map("alt_text")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  folder        MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  postMedia     PostMedia[]
+  postCovers    Post[]       @relation("PostCover")
+  profileAvatar Profile[]    @relation("ProfileAvatar")
+  projectCovers Project[]    @relation("ProjectCover")
+
+  @@index([folderId, createdAt])
+  @@map("media_assets")
+}
+
+model PostMedia {
+  postId    String         @map("post_id") @db.Uuid
+  mediaId   String         @map("media_id") @db.Uuid
+  usageType MediaUsageType @map("usage_type")
+
+  post  Post       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@id([postId, mediaId, usageType])
+  @@index([mediaId])
+  @@map("post_media")
+}
+
+model Project {
+  id            String   @id @default(uuid()) @db.Uuid
+  title         String
+  slug          String   @unique
+  summary       String   @default("")
+  description   String   @default("")
+  difficulty    String   @default("")
+  techStack     String[] @default([]) @map("tech_stack")
+  coverMediaId  String?  @map("cover_media_id") @db.Uuid
+  relatedPostId String?  @map("related_post_id") @db.Uuid
+  repoUrl       String   @default("") @map("repo_url")
+  liveUrl       String   @default("") @map("live_url")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isPublished   Boolean  @default(false) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  coverMedia  MediaAsset? @relation("ProjectCover", fields: [coverMediaId], references: [id], onDelete: SetNull)
+  relatedPost Post?       @relation("ProjectRelatedPost", fields: [relatedPostId], references: [id], onDelete: SetNull)
+
+  @@index([isPublished, sortOrder])
+  @@map("projects")
+}
+
+model SiteSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  valueJson Json     @map("value_json") @db.JsonB
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("site_settings")
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?    @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model PageView {
+  id       String   @id @default(uuid()) @db.Uuid
+  postId   String?  @map("post_id") @db.Uuid
+  path     String
+  referrer String   @default("")
+  source   String   @default("direct")
+  viewedAt DateTime @default(now()) @map("viewed_at") @db.Timestamptz
+
+  post Post? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([postId, viewedAt])
+  @@index([viewedAt])
+  @@map("page_views")
+}
+
+model NewsletterSubscriber {
+  id             String           @id @default(uuid()) @db.Uuid
+  email          String           @unique
+  status         SubscriberStatus @default(subscribed)
+  consentAt      DateTime         @default(now()) @map("consent_at") @db.Timestamptz
+  unsubscribedAt DateTime?        @map("unsubscribed_at") @db.Timestamptz
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("newsletter_subscribers")
+}
+
+model Redirect {
+  id         String   @id @default(uuid()) @db.Uuid
+  fromPath   String   @unique @map("from_path")
+  toPath     String   @map("to_path")
+  statusCode Int      @default(301) @map("status_code")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("redirects")
+}

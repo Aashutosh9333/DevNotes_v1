@@ -1,0 +1,28 @@
+{
+  "description": "DEVNOTES — single-author knowledge publishing platform (Next.js + Express + PostgreSQL + Prisma)",
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prettier": "^3.6.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "devnotes",
+  "packageManager": "pnpm@10.34.10",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter backend build && pnpm --filter frontend build",
+    "db:generate": "pnpm --filter backend db:generate",
+    "db:migrate": "pnpm --filter backend db:migrate",
+    "db:studio": "pnpm --filter backend db:studio",
+    "dev": "concurrently -n frontend,backend -c blue,green \"pnpm run dev:frontend\" \"pnpm run dev:backend\"",
+    "dev:backend": "pnpm --filter backend dev",
+    "dev:frontend": "pnpm --filter frontend dev",
+    "format": "prettier --write .",
+    "lint": "pnpm --filter frontend lint && pnpm --filter backend lint",
+    "typecheck": "pnpm --filter frontend typecheck && pnpm --filter backend typecheck",
+    "db:seed": "pnpm --filter backend db:seed",
+    "test": "pnpm --filter backend test"
+  },
+  "version": "0.1.0"
+}

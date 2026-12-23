@@ -1,0 +1,394 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* DEVNOTES design tokens — blueprint §4.1 / docs/design-system.md.
+   Light-first, with the full dark token set for the theme toggle. */
+:root {
+  --canvas: #fafafc;
+  --surface: #ffffff;
+  --surface-subtle: #f1f3f8;
+  --ink: #171923;
+  --muted: #697386;
+  --primary: #5665f5;
+  /* WCAG AA: white text on filled primary / primary text on pill */
+  --primary-filled: #4a58e8;
+  --primary-strong: #3f4bd8;
+  --error-filled: #dc2626;
+  --accent-purple: #9166ee;
+  --accent-cyan: #22b8cf;
+  --pill: #eef0ff;
+  --border: #e7e9f0;
+  --code-surface: #171923;
+  --success: #20a779;
+  --success-soft: #ecfdf5;
+  --success-strong: #005138;
+  --warning: #f59e0b;
+  --warning-soft: #fffbeb;
+  --warning-strong: #653e00;
+  --error: #ef4444;
+  --error-soft: #fef2f2;
+  --error-strong: #930013;
+  /* Syntax tokens (code surface is dark in both themes) */
+  --code-keyword: #b99aff;
+  --code-string: #7ee2b8;
+  --code-number: #22b8cf;
+  --code-comment: #8b93a7;
+  --code-title: #a8b2ff;
+  --code-attr: #fcd34d;
+  --code-tag: #fca5a5;
+}
+
+.dark {
+  --canvas: #10121a;
+  --surface: #171923;
+  --surface-subtle: #1e212e;
+  --ink: #f1f3f8;
+  --muted: #949aa8;
+  --primary: #7985ff;
+  --primary-filled: #5464f5;
+  --primary-strong: #a8b2ff;
+  --error-filled: #dc2626;
+  --accent-purple: #b99aff;
+  --accent-cyan: #22b8cf;
+  --pill: #1e2ec5;
+  --border: #2e303b;
+  --code-surface: #0b0d13;
+  --success-soft: #052e22;
+  --success-strong: #6ee7b7;
+  --warning-soft: #33240a;
+  --warning-strong: #fcd34d;
+  --error-soft: #3b0d0d;
+  --error-strong: #fca5a5;
+  --code-keyword: #cdb4ff;
+  --code-string: #8ff0c8;
+  --code-number: #67e8f9;
+  --code-comment: #7d8598;
+  --code-title: #bcc6ff;
+  --code-attr: #fde68a;
+  --code-tag: #fecaca;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-filled: var(--primary-filled);
+  --color-primary-strong: var(--primary-strong);
+  --color-error-filled: var(--error-filled);
+  --color-accent-purple: var(--accent-purple);
+  --color-accent-cyan: var(--accent-cyan);
+  --color-pill: var(--pill);
+  --color-border: var(--border);
+  --color-code-surface: var(--code-surface);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-strong: var(--success-strong);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-strong: var(--warning-strong);
+  --color-error: var(--error);
+  --color-error-soft: var(--error-soft);
+  --color-error-strong: var(--error-strong);
+
+  --font-display: var(--font-jakarta);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+::selection {
+  background: var(--pill);
+}
+
+/* Writing Studio (Tiptap) surface — mirrors the article renderer. */
+.devnotes-editor {
+  font-size: 16px;
+  color: var(--ink);
+}
+.devnotes-editor p {
+  margin: 1rem 0;
+  line-height: 1.75;
+}
+.devnotes-editor h2 {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 2.5rem 0 0.75rem;
+}
+.devnotes-editor h3 {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  margin: 2rem 0 0.5rem;
+}
+.devnotes-editor h4 {
+  font-family: var(--font-jakarta), sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 1.5rem 0 0.5rem;
+}
+.devnotes-editor ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 1rem 0;
+}
+.devnotes-editor ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  margin: 1rem 0;
+}
+.devnotes-editor li > p {
+  margin: 0.25rem 0;
+}
+.devnotes-editor blockquote {
+  border-left: 4px solid var(--primary);
+  background: var(--surface-subtle);
+  padding: 0.75rem 1.25rem;
+  margin: 1.5rem 0;
+  font-style: italic;
+}
+.devnotes-editor pre {
+  background: var(--code-surface);
+  color: #e6e9f5;
+  border-radius: 0.75rem;
+  padding: 1rem;
+  overflow-x: auto;
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 1.5rem 0;
+}
+.devnotes-editor code {
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 0.85em;
+}
+.devnotes-editor :not(pre) > code {
+  background: var(--surface-subtle);
+  color: var(--primary);
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.375rem;
+}
+.devnotes-editor hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 2rem 0;
+}
+.devnotes-editor img {
+  max-width: 100%;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  margin: 1.5rem 0;
+}
+.devnotes-editor a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* TableKit wraps tables in .tableWrapper: scroll inside the canvas on
+   narrow screens instead of overflowing the page. */
+.devnotes-editor .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 1.5rem 0;
+}
+.devnotes-editor table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 480px;
+  margin: 0;
+  font-size: 14px;
+}
+/* Image/embed NodeViews own their spacing; the generic img rule above
+   must not add its margin inside them. */
+.devnotes-editor .devnotes-image img {
+  margin: 0;
+}
+.devnotes-editor th,
+.devnotes-editor td {
+  border: 1px solid var(--border);
+  padding: 0.625rem 1rem;
+  text-align: left;
+  vertical-align: top;
+}
+.devnotes-editor th {
+  background: var(--surface-subtle);
+  font-weight: 600;
+}
+.devnotes-callout {
+  border-left: 4px solid var(--primary);
+  background: var(--pill);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  margin: 1.5rem 0;
+}
+.devnotes-callout-warning {
+  border-left-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+}
+.devnotes-callout-success {
+  border-left-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-strong);
+}
+.devnotes-callout-tip {
+  border-left-color: var(--accent-cyan);
+  background: var(--surface-subtle);
+}
+.devnotes-callout-danger {
+  border-left-color: var(--error);
+  background: var(--error-soft);
+  color: var(--error-strong);
+}
+.devnotes-callout-architecture {
+  border-left-color: var(--accent-purple);
+  background: var(--surface-subtle);
+}
+.devnotes-editor .devnotes-callout > div > p {
+  margin: 0.25rem 0;
+}
+
+/* Technical-block NodeViews: the generic editor `pre` rule above must not
+   double-apply inside the code/output NodeView chrome. */
+.devnotes-editor .devnotes-codeblock pre,
+.devnotes-editor .devnotes-code-output pre {
+  background: transparent;
+  border-radius: 0;
+  margin: 0;
+}
+.devnotes-editor .devnotes-code-output pre {
+  color: var(--ink);
+}
+.devnotes-editor .ProseMirror-selectednode {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Details / accordion in the editor: summary is editable text, the body
+   always shows while authoring (attrs.open only affects readers). */
+.devnotes-details-summary {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0.25rem 0;
+}
+.devnotes-editor .devnotes-details p {
+  margin: 0.5rem 0;
+}
+
+/* Task list (editor): interactive checkboxes from TaskItem. */
+.devnotes-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+.devnotes-editor ul[data-type="taskList"] ul[data-type="taskList"] {
+  margin: 0.25rem 0 0.25rem 1.5rem;
+}
+.devnotes-editor li[data-type="taskItem"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+}
+.devnotes-editor li[data-type="taskItem"] > label {
+  margin-top: 0.4rem;
+  flex-shrink: 0;
+}
+.devnotes-editor li[data-type="taskItem"] input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.devnotes-editor li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.devnotes-editor li[data-type="taskItem"][data-checked="true"] > div > p {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* highlight.js tokens (lowlight) — editor decorations + renderer spans. */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-template-tag,
+.hljs-type,
+.hljs-variable.language_ {
+  color: var(--code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta .hljs-string {
+  color: var(--code-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--code-number);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_,
+.hljs-section,
+.hljs-name {
+  color: var(--code-title);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--code-attr);
+}
+.hljs-tag,
+.hljs-built_in,
+.hljs-builtin-name,
+.hljs-operator,
+.hljs-punctuation {
+  color: var(--code-tag);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+.devnotes-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
